@@ -8,6 +8,36 @@ struct Look : juce::LookAndFeel_V4
         setColour (juce::Slider::trackColourId, juce::Colour (0xffa45cf0));
         setColour (juce::Slider::backgroundColourId, juce::Colour (0xff3a1d66));
     }
+    // glass look using gradients only, so it costs next to nothing
+    void drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float, float,
+                           const juce::Slider::SliderStyle, juce::Slider& sl) override
+    {
+        const bool v = sl.isVertical(), held = sl.isMouseButtonDown();
+        auto track = v ? juce::Rectangle<float> (x + w * .5f - 3, (float) y, 6, (float) h)
+                       : juce::Rectangle<float> ((float) x, y + h * .5f - 3, (float) w, 6);
+        g.setColour (juce::Colour (0x30ffffff));
+        g.fillRoundedRectangle (track, 3);
+        g.setColour (juce::Colour (0xffb56cff));
+        g.fillRoundedRectangle (v ? track.withTop (pos) : track.withRight (pos), 3);
+
+        const juce::Point<float> c (v ? track.getCentreX() : pos, v ? pos : track.getCentreY());
+        const float scale = held ? 1.25f : 1.0f;
+        auto lens = juce::Rectangle<float> ((v ? 24.0f : 38.0f) * scale, (v ? 38.0f : 24.0f) * scale).withCentre (c);
+        const float round = juce::jmin (lens.getWidth(), lens.getHeight()) * .5f;
+        g.setColour (juce::Colours::black.withAlpha (.3f));
+        g.fillRoundedRectangle (lens.translated (0, 3), round);
+        g.setGradientFill ({ juce::Colours::white.withAlpha (held ? .35f : .97f), c.x, lens.getY(),
+                             juce::Colour (0xffd9bcff).withAlpha (held ? .12f : .85f), c.x, lens.getBottom(), false });
+        g.fillRoundedRectangle (lens, round);
+        if (held)   // magnified track seen through the glass
+        {
+            auto big = v ? lens.withSizeKeepingCentre (11, lens.getHeight() - 8) : lens.withSizeKeepingCentre (lens.getWidth() - 8, 11);
+            g.setColour (juce::Colour (0xaab56cff));
+            g.fillRoundedRectangle (big, 5);
+        }
+        g.setColour (juce::Colours::white.withAlpha (.85f));
+        g.drawRoundedRectangle (lens.reduced (.5f), round, 1);
+    }
     void drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
                            float from, float to, juce::Slider&) override
     {
@@ -35,6 +65,33 @@ struct Look : juce::LookAndFeel_V4
         g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
         g.drawText ("TONE", juce::Rectangle<float> (80, 20).withCentre ({ c.x, c.y + r - 2.0f }),
                     juce::Justification::centred);
+    }
+};
+
+// Chord name pressed into the knob: the old one heals while the new one is etched
+struct Etch : juce::Component
+{
+    juce::String text, old;
+    float progress = 1;
+    void set (const juce::String& t) { if (t != text) { old = text; text = t; progress = 0; } }
+    void advance (float seconds) { progress = juce::jmin (1.0f, progress + 1.0f / (30.0f * seconds)); repaint(); }
+    void emboss (juce::Graphics& g, const juce::String& t, juce::Colour fill, float alpha)
+    {
+        g.setFont (juce::FontOptions ("Georgia", 78.0f, juce::Font::plain));
+        g.setColour (juce::Colour (0xff0d0320).withAlpha (alpha));
+        g.drawText (t, getLocalBounds().translated (0, -2), juce::Justification::centred);
+        g.setColour (juce::Colour (0xffc9a2f0).withAlpha (.65f * alpha));
+        g.drawText (t, getLocalBounds().translated (0, 2), juce::Justification::centred);
+        g.setColour (fill.withAlpha (alpha));
+        g.drawText (t, getLocalBounds(), juce::Justification::centred);
+    }
+    void paint (juce::Graphics& g) override
+    {
+        const juce::Colour pressed (0xff3b1568);
+        if (progress < 1 && old.isNotEmpty()) emboss (g, old, pressed, 1 - progress);
+        if (text.isEmpty()) return;
+        g.reduceClipRegion (0, 0, juce::roundToInt (getWidth() * juce::jmin (1.0f, progress / .9f)), getHeight());
+        emboss (g, text, juce::Colour (0xfff0dcff).interpolatedWith (pressed, progress * progress), 1);
     }
 };
 
@@ -71,10 +128,24 @@ struct Panel : juce::Component
     KA& p;
     Look look;
     KeyButton keys[12];
-    juce::Slider tone, mix[6], fade, tempo;
+    juce::Slider tone, mix[6], fade;
+    juce::TextButton tap { "Tap" }, down { "-" }, up { "+" };
+    juce::Label bpmText;
+    juce::ComboBox style;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> styleLink;
+    int lastBeat = 0;
+    float flash = 0;
+    double lastTap = 0;
+    void setBpm (float v)
+    {
+        auto* b = p.params.getParameter ("bpm");
+        b->setValueNotifyingHost (b->convertTo0to1 (juce::jlimit (40.0f, 200.0f, v)));
+    }
     juce::ToggleButton sync { "DAW sync" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> syncLink;
-    juce::Label chord, hint;
+    juce::Label hint;
+    Etch chord;
+    juce::Typeface::Ptr royal = juce::Typeface::createSystemTypefaceFor (BinaryData::Cinzel_ttf, BinaryData::Cinzel_ttfSize);
     juce::Image logo = juce::ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize);
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> links;
     float hue = 252.0f, time = 0;
@@ -90,7 +161,7 @@ struct Panel : juce::Component
             keys[i].name = juce::String (names[i]).replace ("#", juce::String::charToString (0x266f));
             const float a = (float) ((i * 7) % 12) * juce::MathConstants<float>::pi / 6.0f;  // circle of fifths
             keys[i].setBounds (juce::Rectangle<int> (100, 100).withCentre (
-                { juce::roundToInt (260 + 185 * std::sin (a)), juce::roundToInt (285 - 185 * std::cos (a)) }));
+                { juce::roundToInt (260 + 175 * std::sin (a)), juce::roundToInt (305 - 175 * std::cos (a)) }));
             keys[i].onClick = [this, i] { p.clicked = i; };
             addAndMakeVisible (keys[i]);
         }
@@ -103,29 +174,45 @@ struct Panel : juce::Component
             links.push_back (std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (p.params, id, s));
         };
         tone.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
-        add (tone, "tone", juce::Slider::RotaryHorizontalVerticalDrag, { 133, 158, 254, 254 });
+        add (tone, "tone", juce::Slider::RotaryHorizontalVerticalDrag, { 133, 178, 254, 254 });
         const char* ids[6] = { "arp", "space", "water", "birds", "spark", "vol" };
         for (int i = 0; i < 6; ++i)
             add (mix[i], ids[i], juce::Slider::LinearVertical, { 26 + i * 78, 535, 78, 135 });
-        add (fade, "fade", juce::Slider::LinearHorizontal, { 130, 700, 350, 26 });
+        add (fade, "fade", juce::Slider::LinearHorizontal, { 130, 700, 205, 26 });
 
-        add (tempo, "bpm", juce::Slider::IncDecButtons, { 190, 52, 140, 28 });
-        tempo.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 70, 28);
-        tempo.textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v)) + " BPM"; };
-        tempo.updateText();
-        sync.setBounds (400, 52, 110, 28);
+        for (auto* b : { &tap, &down, &up }) addAndMakeVisible (b);
+        tap.setBounds (94, 55, 50, 26); down.setBounds (150, 55, 30, 26); up.setBounds (290, 55, 30, 26);
+        down.onClick = [this] { setBpm (p.val ("bpm") - 1); };
+        up.onClick = [this] { setBpm (p.val ("bpm") + 1); };
+        tap.onClick = [this]
+        {
+            const double now = juce::Time::getMillisecondCounterHiRes(), gap = now - lastTap;
+            if (gap > 300 && gap < 1500) setBpm ((float) (60000.0 / gap));
+            lastTap = now;
+        };
+        bpmText.setEditable (true);
+        bpmText.setJustificationType (juce::Justification::centred);
+        bpmText.setBounds (182, 55, 106, 26);
+        bpmText.onTextChange = [this] { setBpm (bpmText.getText().getFloatValue()); };
+        addAndMakeVisible (bpmText);
+        sync.setBounds (330, 55, 96, 26);
         addAndMakeVisible (sync);
         syncLink = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.params, "sync", sync);
-        for (auto* l : { &chord, &hint })
+        style.addItemList ({ "Pluck", "Simple Arp" }, 1);
+        style.setBounds (350, 699, 130, 28);
+        addAndMakeVisible (style);
+        styleLink = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (p.params, "style", style);
+        for (auto* l : { &hint })
         {
             l->setJustificationType (juce::Justification::centred);
             l->setInterceptsMouseClicks (false, false);
             addAndMakeVisible (l);
         }
-        chord.setFont (juce::FontOptions ("Georgia", 44.0f, juce::Font::plain));
+        chord.setInterceptsMouseClicks (false, false);
+        addAndMakeVisible (chord);
         hint.setFont (juce::FontOptions (13.0f));
-        chord.setBounds (170, 245, 180, 60);
-        hint.setBounds (180, 305, 160, 22);
+        chord.setBounds (170, 255, 180, 100);
+        hint.setBounds (180, 294, 160, 22);
         setSize (520, 800);
     }
     ~Panel() override { setLookAndFeel (nullptr); }
@@ -135,12 +222,14 @@ struct Panel : juce::Component
         const int now = p.active;
         if (now >= 0) lastKey = now;
         for (int i = 0; i < 12; ++i) { keys[i].glow = p.glow[i]; keys[i].repaint(); }
-        chord.setText (now < 0 ? juce::String() : keys[now].name + "sus2", juce::dontSendNotification);
-        hint.setText (now < 0 ? "Tap a key" : "Press again to fade out", juce::dontSendNotification);
+        chord.set (now < 0 ? juce::String() : keys[now].name);
+        chord.advance (p.val ("fade"));
+        hint.setText (now < 0 ? "Tap a key" : "", juce::dontSendNotification);
         hue += (252.0f + ((lastKey * 7) % 12) * 4.0f - hue) * 0.03f;
         time += 1.0f / 30.0f;
-        tempo.setEnabled (! (sync.getToggleState() && ! juce::JUCEApplicationBase::isStandaloneApp()));
-        if (! tempo.isEnabled()) hint.setText ("DAW " + juce::String (juce::roundToInt (p.shownBpm.load())) + " BPM", juce::dontSendNotification);
+        if (p.beat.load() != lastBeat) { lastBeat = p.beat; flash = 1; } else flash *= .88f;
+        if (! bpmText.isBeingEdited())
+            bpmText.setText (juce::String (juce::roundToInt (p.shownBpm.load())) + " BPM", juce::dontSendNotification);
         repaint();
     }
 
@@ -196,11 +285,30 @@ struct Panel : juce::Component
             g.strokePath (bird, juce::PathStrokeType (1.5f));
         }
 
+        for (int i = 5; i > 0; --i)   // soft glow that swells on the beat and fades
+        {
+            g.setColour (juce::Colour (0xffc78bff).withAlpha (.07f * flash));
+            g.fillRoundedRectangle (juce::Rectangle<float> (86, 52, 348, 32).expanded (i * 2.0f), 16.0f + i * 2);
+        }
+        g.setColour (juce::Colour (0xcc1d0a39));
+        g.fillRoundedRectangle (86, 52, 348, 32, 16);
+        g.setColour (juce::Colour (0x66d9b8ff));
+        g.drawRoundedRectangle (86, 52, 348, 32, 16, 1);
         g.setColour (juce::Colour (0xb02a1150));
         g.fillRoundedRectangle (20, 522, 480, 214, 24);
         g.setColour (juce::Colours::white);
         g.setFont (juce::FontOptions ("Georgia", 30.0f, juce::Font::plain));
-        g.drawText ("KINGLY AMBIENCE", 0, 12, 520, 38, juce::Justification::centred);
+        {
+            juce::GlyphArrangement k, rest;
+            k.addLineOfText (juce::Font (juce::FontOptions (royal).withHeight (58.0f)), "K", 0, 0);
+            rest.addLineOfText (juce::Font (juce::FontOptions ("Georgia", 30.0f, juce::Font::plain)), "INGLY AMBIENCE", 0, 0);
+            const float kw = k.getBoundingBox (0, -1, true).getWidth(), rw = rest.getBoundingBox (0, -1, true).getWidth();
+            const float x = (520 - kw - rw) * .5f;
+            rest.draw (g, juce::AffineTransform::translation (x + kw, 44));
+            g.setColour (juce::Colour (0xfff1ddb0));
+            k.draw (g, juce::AffineTransform::translation (x, 46));
+            g.setColour (juce::Colours::white);
+        }
         g.setFont (juce::FontOptions (14.0f));
         for (int i = 0; i < 6; ++i)
             g.drawText (mixNames[i], 26 + i * 78, 672, 78, 20, juce::Justification::centred);

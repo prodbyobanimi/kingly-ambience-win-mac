@@ -46,10 +46,11 @@ struct KA : juce::AudioProcessor
         std::make_unique<P> ("spark", "Sparkles", 0.0f, 1.0f, 0.0f),
         std::make_unique<P> ("vol", "Volume", 0.0f, 1.0f, 0.7f),
         std::make_unique<P> ("bpm", "Tempo", 40.0f, 200.0f, 90.0f),
-        std::make_unique<juce::AudioParameterBool> ("sync", "DAW Sync", true) } };
+        std::make_unique<juce::AudioParameterBool> ("sync", "DAW Sync", true),
+        std::make_unique<juce::AudioParameterChoice> ("style", "Arp Style", juce::StringArray { "Pluck", "Simple Arp" }, 0) } };
 
     Sample pads[12], arps[12];
-    std::atomic<int> active { -1 }, clicked { -1 };
+    std::atomic<int> active { -1 }, clicked { -1 }, beat { 0 };
     std::atomic<float> glow[12] {}, shownBpm { 90.0f };
     double rate = 44100, padPos[12] {}, saws[12][6] {}, stepPos = 0;
     float level[12] {}, morph = .2f, low[2][2] {}, reeseLow[2] {}, wa[2] {}, wb[2] {};
@@ -85,7 +86,8 @@ struct KA : juce::AudioProcessor
 
     void newStep (double eighth)
     {
-       #if KA_MIDI_ARP
+        if (val ("style") < .5f)
+        {
         static const int pat[16] = { 7,14,19,26,31,38,43,50,43,48,43,36,31,24,19,12 };
         const int k = active >= 0 ? active.load() : lastKey;
         for (int j = 0; j < 2; ++j)   // two sixteenths per eighth
@@ -95,9 +97,7 @@ struct KA : juce::AudioProcessor
             g.age = -(int) (j * eighth * .5);
             add (g, 440.0 * std::pow (2.0, (note - 69) / 12.0), 1.2);
         }
-       #else
-        juce::ignoreUnused (eighth);
-       #endif
+        }
     }
 
     void render (juce::AudioBuffer<float>& out, int start, int end, double eighth)
@@ -139,15 +139,13 @@ struct KA : juce::AudioProcessor
                         saws[k][i] += dt; if (saws[k][i] >= 1) saws[k][i] -= 1;
                         reese[i % 2] += v * .8f; reese[1 - i % 2] += v * .2f;
                     }
-               #if ! KA_MIDI_ARP
-                // original loops, sliced in eighths so the pitch holds at any tempo
+                // Simple Arp: the recorded loops, sliced in eighths so the pitch holds at any tempo
                 const double base = arps[k].rate / 3.0, len = juce::jmin (eighth / rate, 1.0 / 3.0), t = stepPos / rate;
-                if (arp > 0 && t < len)
+                if (val ("style") > .5f && arp > 0 && t < len)
                 {
                     const float env = (float) juce::jlimit (0.0, 1.0, juce::jmin (t, len - t) / .008);
                     for (int c = 0; c < 2; ++c) loop[c] += arps[k].at (c, (step % 64) * base + t * arps[k].rate) * g * env;
                 }
-               #endif
             }
             stepPos += 1.0;
 
@@ -263,6 +261,7 @@ struct KA : juce::AudioProcessor
         for (int c = 0; c < 2; ++c) buf.addFrom (c, 0, fx, c, 0, total);
         buf.applyGain (val ("vol"));
         for (int k = 0; k < 12; ++k) glow[k] = level[k];
+        beat = step / 2;
     }
 
     juce::AudioProcessorEditor* createEditor() override;

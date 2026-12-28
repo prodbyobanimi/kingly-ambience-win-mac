@@ -1,0 +1,2 @@
+JUCE (https://juce.com) - used under the JUCE licence.
+Cinzel Decorative font - SIL Open Font License, see Cinzel-OFL.txt.

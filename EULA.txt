@@ -1,0 +1,14 @@
+KINGLY AMBIENCE - END USER LICENCE AGREEMENT (DRAFT)
+
+By installing Kingly Ambience ("the Software") you agree to these terms.
+
+1. Licence. ON Productions grants you a personal, non-exclusive, non-transferable licence to install the Software on up to two computers or devices that you own or control.
+2. Your music. You may use the sound of the Software in your own performances, worship services, recordings and broadcasts without extra fees.
+3. Restrictions. You may not copy, sell, rent, share or redistribute the Software or its installer; extract its audio files or repackage its sounds as samples, loops or pads; or reverse engineer it, except where the law allows.
+4. Ownership. The Software is licensed, not sold. ON Productions and its licensors keep all rights in it.
+5. No warranty. The Software is provided "as is". Test it on your own system before using it live.
+6. Liability. To the extent the law allows, ON Productions is not liable for indirect or consequential loss, including an interrupted service or event.
+7. Ending. This licence ends if you break these terms. You must then delete the Software.
+8. Law. These terms are governed by the laws of the Federal Republic of Nigeria.
+
+Third-party components remain subject to their own licences.

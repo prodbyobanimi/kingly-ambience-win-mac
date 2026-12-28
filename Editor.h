@@ -1,5 +1,4 @@
 #pragma once
-#include "BinaryData.h"
 
 struct Look : juce::LookAndFeel_V4
 {
@@ -69,18 +68,20 @@ struct KeyButton : juce::Button
 // Everything is drawn at 520 x 800 and scaled to the window.
 struct Panel : juce::Component
 {
-    DronePad& p;
+    KA& p;
     Look look;
     KeyButton keys[12];
-    juce::Slider tone, mix[5], fade;
+    juce::Slider tone, mix[6], fade, tempo;
+    juce::ToggleButton sync { "DAW sync" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> syncLink;
     juce::Label chord, hint;
     juce::Image logo = juce::ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize);
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> links;
     float hue = 252.0f, time = 0;
     int lastKey = 0;
-    const char* mixNames[5] = { "Space", "Sparkles", "Water", "Birds", "Volume" };
+    const char* mixNames[6] = { "Arp", "Space", "Water", "Birds", "Sparkles", "Volume" };
 
-    Panel (DronePad& proc) : p (proc)
+    Panel (KA& proc) : p (proc)
     {
         setLookAndFeel (&look);
         const char* names[12] = { "C","C#","D","D#","E","F","F#","G","G#","A","A#","B" };
@@ -103,11 +104,18 @@ struct Panel : juce::Component
         };
         tone.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
         add (tone, "tone", juce::Slider::RotaryHorizontalVerticalDrag, { 133, 158, 254, 254 });
-        const char* ids[5] = { "space", "spark", "water", "birds", "vol" };
-        for (int i = 0; i < 5; ++i)
-            add (mix[i], ids[i], juce::Slider::LinearVertical, { 30 + i * 92, 535, 92, 135 });
+        const char* ids[6] = { "arp", "space", "water", "birds", "spark", "vol" };
+        for (int i = 0; i < 6; ++i)
+            add (mix[i], ids[i], juce::Slider::LinearVertical, { 26 + i * 78, 535, 78, 135 });
         add (fade, "fade", juce::Slider::LinearHorizontal, { 130, 700, 350, 26 });
 
+        add (tempo, "bpm", juce::Slider::IncDecButtons, { 190, 52, 140, 28 });
+        tempo.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 70, 28);
+        tempo.textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v)) + " BPM"; };
+        tempo.updateText();
+        sync.setBounds (400, 52, 110, 28);
+        addAndMakeVisible (sync);
+        syncLink = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.params, "sync", sync);
         for (auto* l : { &chord, &hint })
         {
             l->setJustificationType (juce::Justification::centred);
@@ -131,6 +139,8 @@ struct Panel : juce::Component
         hint.setText (now < 0 ? "Tap a key" : "Press again to fade out", juce::dontSendNotification);
         hue += (252.0f + ((lastKey * 7) % 12) * 4.0f - hue) * 0.03f;
         time += 1.0f / 30.0f;
+        tempo.setEnabled (! (sync.getToggleState() && ! juce::JUCEApplicationBase::isStandaloneApp()));
+        if (! tempo.isEnabled()) hint.setText ("DAW " + juce::String (juce::roundToInt (p.shownBpm.load())) + " BPM", juce::dontSendNotification);
         repaint();
     }
 
@@ -192,8 +202,8 @@ struct Panel : juce::Component
         g.setFont (juce::FontOptions ("Georgia", 30.0f, juce::Font::plain));
         g.drawText ("KINGLY AMBIENCE", 0, 12, 520, 38, juce::Justification::centred);
         g.setFont (juce::FontOptions (14.0f));
-        for (int i = 0; i < 5; ++i)
-            g.drawText (mixNames[i], 30 + i * 92, 672, 92, 20, juce::Justification::centred);
+        for (int i = 0; i < 6; ++i)
+            g.drawText (mixNames[i], 26 + i * 78, 672, 78, 20, juce::Justification::centred);
         g.drawText ("Crossfade", 40, 702, 90, 22, juce::Justification::centredLeft);
         g.setOpacity (0.55f);
         g.drawImageWithin (logo, 212, 742, 96, 52, juce::RectanglePlacement::centred);
@@ -203,7 +213,7 @@ struct Panel : juce::Component
 struct Editor : juce::AudioProcessorEditor, juce::Timer
 {
     Panel panel;
-    Editor (DronePad& p) : AudioProcessorEditor (p), panel (p)
+    Editor (KA& p) : AudioProcessorEditor (p), panel (p)
     {
         addAndMakeVisible (panel);
         setResizable (true, true);

@@ -11,6 +11,10 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         web = new WebView(this);
         web.setFitsSystemWindows(true);
+        web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
+        web.setVerticalScrollBarEnabled(false);
+        web.setHorizontalScrollBarEnabled(false);
+        setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         web.setBackgroundColor(0xFF190C2E);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setMediaPlaybackRequiresUserGesture(false);

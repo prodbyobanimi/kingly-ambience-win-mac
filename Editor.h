@@ -38,6 +38,7 @@ struct Look : juce::LookAndFeel_V4
         g.setColour (juce::Colours::white.withAlpha (.85f));
         g.drawRoundedRectangle (lens.reduced (.5f), round, 1);
     }
+    int getSliderThumbRadius (juce::Slider&) override { return 24; }   // keeps the glass handle inside at both ends
     void drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
                            float from, float to, juce::Slider&) override
     {
@@ -178,7 +179,7 @@ struct Panel : juce::Component
         const char* ids[6] = { "arp", "space", "water", "birds", "spark", "vol" };
         for (int i = 0; i < 6; ++i)
             add (mix[i], ids[i], juce::Slider::LinearVertical, { 26 + i * 78, 535, 78, 135 });
-        add (fade, "fade", juce::Slider::LinearHorizontal, { 130, 700, 205, 26 });
+        add (fade, "fade", juce::Slider::LinearHorizontal, { 130, 696, 205, 34 });
 
         for (auto* b : { &tap, &down, &up }) addAndMakeVisible (b);
         tap.setBounds (94, 55, 50, 26); down.setBounds (150, 55, 30, 26); up.setBounds (290, 55, 30, 26);

@@ -1,6 +1,6 @@
 [Setup]
 AppName=Kingly Ambience
-AppVersion=1.0.0
+AppVersion=1.0.1
 AppPublisher=ON Productions
 DefaultDirName={autopf}\Kingly Ambience
 DefaultGroupName=Kingly Ambience
